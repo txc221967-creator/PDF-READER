@@ -1,0 +1,51 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+
+      - name: Unzip project if uploaded as zip
+        run: |
+          ZIP=$(find . -maxdepth 2 -iname "*.zip" | head -1)
+          if [ -n "$ZIP" ]; then
+            echo "Unzipping $ZIP"
+            mkdir -p /tmp/proj
+            unzip -q -o "$ZIP" -d /tmp/proj
+          fi
+          find /tmp/proj . -name settings.gradle.kts 2>/dev/null | head -5
+
+      - name: Build release APK
+        run: |
+          SETTINGS=$(find /tmp/proj . -name settings.gradle.kts 2>/dev/null | head -1)
+          if [ -z "$SETTINGS" ]; then echo "settings.gradle.kts not found"; exit 1; fi
+          DIR=$(dirname "$SETTINGS")
+          echo "Project folder: $DIR"
+          cd "$DIR"
+          gradle :app:assembleRelease --no-daemon --console=plain 2>&1 | tail -60
+          exit ${PIPESTATUS[0]}
+
+      - name: Collect APK
+        run: |
+          mkdir -p /tmp/out
+          find /tmp/proj . -path "*build/outputs/apk/release/*.apk" -exec cp {} /tmp/out/ \;
+          ls -la /tmp/out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-reader-apk
+          path: /tmp/out/*.apk
